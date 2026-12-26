@@ -4,7 +4,7 @@ const GRAVITY = -22.0;
 const PLAYER_RADIUS = 0.42;
 const STAND_HEIGHT = 1.68;
 const CROUCH_HEIGHT = 1.05;
-const PALM_RADIUS = 0.085;
+const PALM_RADIUS = 0.11;
 
 // Builds an articulated low-poly Gorilla Tag hand with furred forearm,
 // sculpted palm, knuckle ridge, and 5 jointed fingers (2 segments each).
@@ -262,6 +262,8 @@ export class GorillaPlayer {
         handedness: defaultSide === -1 ? 'left' : 'right',
         inputSource: null,
         prevLocalPalm: new THREE.Vector3(),
+        prevWorldPalm: new THREE.Vector3(),
+        slapCooldown: 0,
         primed: false,
         grabbing: false,
         triggerVal: 0,
@@ -560,13 +562,7 @@ export class GorillaPlayer {
               this.yaw -= turnX * dt * 2.5;
             }
           }
-          // A or B button jumps / wall-kicks!
-          if ((btnA && !this._xrButtonPrev[keyA]) || (btnB && !this._xrButtonPrev[keyB])) {
-            if (this.jumpCooldown <= 0) {
-              this._tryJumpOrWallKick();
-              this._pulseHaptic(src, 0.35, 32);
-            }
-          }
+          // Button jump intentionally removed: jumping/climbing is hand-only like Gorilla Tag fangames!
         }
 
         this._xrButtonPrev[keyA] = btnA;
@@ -587,27 +583,34 @@ export class GorillaPlayer {
         thumb: xh.thumbVal * 0.9 + 0.12,
       }, 0.45);
 
-      // True Gorilla Tag hand-push physics (using exact palm world point!)
-      const localPalm = xh.hand.palmContact.getWorldPosition(new THREE.Vector3());
-      const worldPalm = localPalm.clone();
-      // Convert to rig-local delta so turning/moving the rig doesn't create phantom velocity!
-      this.rig.worldToLocal(localPalm);
+      xh.slapCooldown = Math.max(0, xh.slapCooldown - dt);
+
+      // Authentic Gorilla Tag hand-only jump & push physics (swept palm check so fast slaps never miss!)
+      const worldPalm = xh.hand.palmContact.getWorldPosition(new THREE.Vector3());
+      const localPalm = this.rig.worldToLocal(worldPalm.clone());
 
       if (!xh.primed) {
         xh.prevLocalPalm.copy(localPalm);
+        xh.prevWorldPalm.copy(worldPalm);
         xh.primed = true;
         continue;
       }
 
       const handDelta = localPalm.clone().sub(xh.prevLocalPalm);
+      const midWorldPalm = worldPalm.clone().lerp(xh.prevWorldPalm, 0.5);
+      const prevTouch = this._isPalmTouchingSurface(xh.prevWorldPalm, footY);
+      const midTouch = this._isPalmTouchingSurface(midWorldPalm, footY);
+      const curTouch = this._isPalmTouchingSurface(worldPalm, footY);
+      const touch = curTouch.hit ? curTouch : midTouch.hit ? midTouch : prevTouch;
+
       xh.prevLocalPalm.copy(localPalm);
+      xh.prevWorldPalm.copy(worldPalm);
 
       const speedSq = handDelta.lengthSq();
       // Ignore tiny hand micro-jitter so standing still NEVER makes you float
-      if (speedSq < 0.000035 || speedSq > 0.35) continue;
+      if (speedSq < 0.00003 || speedSq > 0.4) continue;
 
-      const touch = this._isPalmTouchingSurface(worldPalm, footY);
-      const holdingNearWall = grip > 0.55 && this._nearestClimbableWall(1.32);
+      const holdingNearWall = grip > 0.5 && this._nearestClimbableWall(1.28);
 
       if (touch.hit || holdingNearWall) {
         // Opposite direction of hand motion in world space
@@ -617,21 +620,23 @@ export class GorillaPlayer {
         const horizPush = Math.hypot(pushLocal.x, pushLocal.z);
         const upPush = pushLocal.y;
 
-        // Only launch upward when intentionally pushing DOWN fast (> 0.6 m/s)
-        if (horizPush > 0.45 || upPush > 0.6) {
-          this.vel.x = THREE.MathUtils.clamp(pushLocal.x * 1.15, -9.5, 9.5);
-          this.vel.z = THREE.MathUtils.clamp(pushLocal.z * 1.15, -9.5, 9.5);
-          if (upPush > 0.6) {
-            this.vel.y = Math.max(this.vel.y, Math.min(8.6, upPush * 1.18));
+        // Crisp Gorilla Tag jump multiplier (supports floor bouncing, branching, funny-running, pinch-climbing!)
+        if (horizPush > 0.42 || upPush > 0.48) {
+          const boost = 1.32;
+          this.vel.x = THREE.MathUtils.clamp(pushLocal.x * boost, -10.8, 10.8);
+          this.vel.z = THREE.MathUtils.clamp(pushLocal.z * boost, -10.8, 10.8);
+          if (upPush > 0.48) {
+            const hopVel = Math.max(4.1, Math.min(9.6, upPush * 1.34));
+            this.vel.y = Math.max(this.vel.y, hopVel);
             this.grounded = false;
           }
           anyPush = true;
 
-          if (this.grabCooldown <= 0) {
-            this.audio.playSlap(touch.surface, Math.min(1, horizPush / 6));
-            this._pulseHaptic(src, 0.38, 32);
-            this.grabCooldown = 0.16;
-            this.noiseLevel = Math.max(this.noiseLevel, 12);
+          if (xh.slapCooldown <= 0) {
+            this.audio.playSlap(touch.surface, Math.min(1, Math.max(horizPush, upPush) / 5.5));
+            this._pulseHaptic(src, 0.42, 34);
+            xh.slapCooldown = 0.14;
+            this.noiseLevel = Math.max(this.noiseLevel, 13);
           }
         }
       }

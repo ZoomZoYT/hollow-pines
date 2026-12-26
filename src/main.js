@@ -308,7 +308,7 @@ async function initWebXR() {
     const supported = await navigator.xr.isSessionSupported('immersive-vr');
     if (supported) {
       vrBtn.disabled = false;
-      vrStatusEl.textContent = 'WebXR ready — Left stick walks, Right stick turns, A/B jumps, X/Y wrist light, Grip/Trigger bends fingers & climbs.';
+      vrStatusEl.textContent = 'WebXR ready — Push the ground/walls with your hands to jump & climb, Left stick walks, Right stick turns, X/Y wrist light.';
     } else {
       vrBtn.disabled = true;
       vrStatusEl.textContent = 'WebXR API present, but no VR headset connected (try desktop mode or Meta Quest Browser).';
