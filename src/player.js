@@ -188,6 +188,10 @@ export class GorillaPlayer {
     this.currentHeight = STAND_HEIGHT;
 
     this.furColor = new THREE.Color('#2c3038');
+    this.turnMode = 'smooth'; // 'smooth' | 'snap' | 'none'
+    this.snapReady = true;
+    this.onComputerPress = null;
+    this.computerCooldown = 0;
     this.flashlightOn = true;
     this.battery = 1.0;
 
@@ -309,6 +313,13 @@ export class GorillaPlayer {
     this.dHandL.furMat.color.copy(this.furColor);
     this.dHandR.furMat.color.copy(this.furColor);
     for (const xh of this.xrHands) xh.hand.furMat.color.copy(this.furColor);
+  }
+
+  setTurnMode(mode) {
+    if (mode === 'smooth' || mode === 'snap' || mode === 'none') {
+      this.turnMode = mode;
+      this.snapReady = true;
+    }
   }
 
   toggleFlashlight() {
@@ -511,12 +522,11 @@ export class GorillaPlayer {
     if (!session) return;
 
     const footY = this.pos.y - this.currentHeight;
-    let moveX = 0;
-    let moveZ = 0;
     let leftWristOn = this.flashlightOn;
     let anyPush = false;
+    this.computerCooldown = Math.max(0, this.computerCooldown - dt);
 
-    // 1. Read thumbsticks & buttons cleanly on BOTH controllers
+    // 1. Read buttons & fingers cleanly on BOTH controllers (NO joystick walking — pure hands!)
     for (const xh of this.xrHands) {
       const src = xh.inputSource;
       const gp = src?.gamepad;
@@ -538,13 +548,7 @@ export class GorillaPlayer {
         const keyB = `${xh.handedness}_b`;
 
         if (xh.handedness === 'left') {
-          // Left thumbstick walks smoothly in headset-facing direction!
-          if (gp.axes.length >= 2) {
-            const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
-            const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1];
-            if (Math.abs(ax) > 0.14) moveX = ax;
-            if (Math.abs(ay) > 0.14) moveZ = ay;
-          }
+          // Left thumbstick movement intentionally removed — 100% hand-only locomotion!
           // X or Y button toggles wrist flashlight
           if ((btnA && !this._xrButtonPrev[keyA]) || (btnB && !this._xrButtonPrev[keyB])) {
             if (this.lightToggleCooldown <= 0) {
@@ -555,14 +559,24 @@ export class GorillaPlayer {
             }
           }
         } else if (xh.handedness === 'right') {
-          // Right thumbstick smooth/fast turn
-          if (gp.axes.length >= 2) {
+          // Right thumbstick turning follows the Spawn Computer setting: smooth | snap | none
+          if (gp.axes.length >= 2 && this.turnMode !== 'none') {
             const turnX = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
-            if (Math.abs(turnX) > 0.22) {
-              this.yaw -= turnX * dt * 2.5;
+            if (this.turnMode === 'smooth') {
+              if (Math.abs(turnX) > 0.2) {
+                this.yaw -= turnX * dt * 2.5;
+              }
+            } else if (this.turnMode === 'snap') {
+              if (Math.abs(turnX) > 0.62 && this.snapReady) {
+                this.yaw -= Math.sign(turnX) * (Math.PI / 4); // Crisp 45° snap!
+                this.snapReady = false;
+                this._pulseHaptic(src, 0.16, 18);
+              } else if (Math.abs(turnX) < 0.25) {
+                this.snapReady = true;
+              }
             }
           }
-          // Button jump intentionally removed: jumping/climbing is hand-only like Gorilla Tag fangames!
+          // Button jump intentionally removed: jumping/climbing is hand-only!
         }
 
         this._xrButtonPrev[keyA] = btnA;
@@ -585,8 +599,24 @@ export class GorillaPlayer {
 
       xh.slapCooldown = Math.max(0, xh.slapCooldown - dt);
 
-      // Authentic Gorilla Tag hand-only jump & push physics (swept palm check so fast slaps never miss!)
+      // Interactive Spawn Computer button booping in VR!
       const worldPalm = xh.hand.palmContact.getWorldPosition(new THREE.Vector3());
+      const fingerTip = xh.hand.fingers.index.mid.getWorldPosition(new THREE.Vector3());
+      if (this.computerCooldown <= 0 && this.map.computer && this.onComputerPress) {
+        for (const btn of this.map.computer.buttons) {
+          const btnPos = btn.mesh.getWorldPosition(new THREE.Vector3());
+          if (fingerTip.distanceTo(btnPos) < 0.13 || worldPalm.distanceTo(btnPos) < 0.145) {
+            this.computerCooldown = 0.34;
+            this.map.computer.press(btn);
+            this.audio.playKeyClick(btn.kind === 'turn' ? 760 : 540);
+            this._pulseHaptic(src, 0.32, 26);
+            this.onComputerPress(btn);
+            break;
+          }
+        }
+      }
+
+      // Authentic Gorilla Tag hand-only jump & push physics (swept palm check so fast slaps never miss!)
       const localPalm = this.rig.worldToLocal(worldPalm.clone());
 
       if (!xh.primed) {
@@ -642,37 +672,9 @@ export class GorillaPlayer {
       }
     }
 
-    // 2. Smooth headset-facing thumbstick locomotion (with solid ground feel!)
-    if (!anyPush && (Math.abs(moveX) > 0 || Math.abs(moveZ) > 0)) {
-      const xrCam = this.renderer.xr.getCamera(this.camera);
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(xrCam.quaternion);
-      forward.y = 0;
-      if (forward.lengthSq() > 0.0001) forward.normalize();
-      else forward.set(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
-
-      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-      const wish = new THREE.Vector3()
-        .addScaledVector(forward, -moveZ)
-        .addScaledVector(right, moveX);
-      const speed = 5.8;
-      if (wish.lengthSq() > 1) wish.normalize();
-      wish.multiplyScalar(speed);
-
-      const accel = this.grounded ? 14 : 4.5;
-      this.vel.x = THREE.MathUtils.lerp(this.vel.x, wish.x, Math.min(1, dt * accel));
-      this.vel.z = THREE.MathUtils.lerp(this.vel.z, wish.z, Math.min(1, dt * accel));
-
-      if (this.grounded && Math.hypot(this.vel.x, this.vel.z) > 1.2) {
-        this.stepAccum += dt * 2.4;
-        if (this.stepAccum >= 1) {
-          this.stepAccum = 0;
-          this.audio.playSlap(this.groundSurface, 0.5);
-          this.noiseLevel = Math.max(this.noiseLevel, 10);
-        }
-      }
-    } else if (!anyPush) {
-      // CRITICAL FIX: Solid ground friction & gentle air drag so you NEVER float or slide forever!
-      const drag = this.grounded ? 10.5 : 1.15;
+    // 2. Ground friction & gentle air drag (no joystick walking, no endless floating!)
+    if (!anyPush) {
+      const drag = this.grounded ? 10.5 : 0.85;
       const damp = Math.exp(-drag * dt);
       this.vel.x *= damp;
       this.vel.z *= damp;

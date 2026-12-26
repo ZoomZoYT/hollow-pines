@@ -322,4 +322,19 @@ export class SoundEngine {
       osc.stop(t + 0.88);
     });
   }
+
+  playKeyClick(pitch = 680) {
+    if (!this.unlocked || !this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 0.42, t + 0.045);
+    g.gain.setValueAtTime(0.11, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    osc.connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.06);
+  }
 }

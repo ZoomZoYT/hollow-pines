@@ -208,6 +208,7 @@ function checkWorldInteractions(wantInteract) {
       collectedCount += 1;
       audio.playFusePickup(collectedCount);
       updateFuseUI();
+      map.computer.refresh({ fuses: collectedCount });
       if (collectedCount >= 5) {
         map.escapeGate.unlock();
         audio.playGateUnlock();
@@ -286,14 +287,98 @@ document.querySelectorAll('#difficulty-selector button').forEach((btn) => {
   });
 });
 
-// Gorilla fur color swatches
-document.querySelectorAll('#color-selector button').forEach((btn) => {
+// Shared settings synced between Menu, VR Spawn Computer, and localStorage
+const STORAGE_KEY = 'hollow_pines_prefs_v1';
+const raycaster = new THREE.Raycaster();
+const centerNDC = new THREE.Vector2(0, 0);
+const computerButtonMeshes = map.computer.buttons.map((b) => b.mesh);
+
+function savePrefs() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      furColor: `#${player.furColor.getHexString()}`,
+      turnMode: player.turnMode,
+    }));
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function applyTurnMode(mode) {
+  player.setTurnMode(mode);
+  map.computer.refresh({ turnMode: mode });
+  document.querySelectorAll('#turn-selector button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.turn === mode);
+  });
+  savePrefs();
+}
+
+function applyFurColor(hex) {
+  player.setFurColor(hex);
+  map.computer.refresh({ furColor: hex });
+  document.querySelectorAll('#color-selector button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.color.toLowerCase() === hex.toLowerCase());
+  });
+  savePrefs();
+}
+
+// Connect VR hand-boop events on the Spawn Computer
+player.onComputerPress = (btn) => {
+  if (btn.kind === 'turn') applyTurnMode(btn.value);
+  else if (btn.kind === 'color') applyFurColor(btn.value);
+};
+
+// Also allow desktop clicking / aiming at Spawn Computer buttons
+function tryDesktopComputerPress() {
+  if (gameState !== 'playing' || renderer.xr.isPresenting) return;
+  raycaster.setFromCamera(centerNDC, camera);
+  const hits = raycaster.intersectObjects(computerButtonMeshes, false);
+  if (hits.length > 0 && hits[0].distance < 3.6) {
+    const btn = hits[0].object.userData.btnObj;
+    if (btn) {
+      map.computer.press(btn);
+      audio.playKeyClick(btn.kind === 'turn' ? 760 : 540);
+      if (btn.kind === 'turn') applyTurnMode(btn.value);
+      else if (btn.kind === 'color') applyFurColor(btn.value);
+    }
+  }
+}
+
+canvas.addEventListener('mousedown', () => {
+  if (gameState === 'playing' && !renderer.xr.isPresenting) tryDesktopComputerPress();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyE' && gameState === 'playing' && !renderer.xr.isPresenting) {
+    tryDesktopComputerPress();
+  }
+});
+
+// Turn mode buttons on Menu
+document.querySelectorAll('#turn-selector button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('#color-selector button').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    player.setFurColor(btn.dataset.color);
+    audio.unlock();
+    audio.playKeyClick(760);
+    applyTurnMode(btn.dataset.turn);
   });
 });
+
+// Gorilla fur color swatches on Menu
+document.querySelectorAll('#color-selector button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    audio.unlock();
+    audio.playKeyClick(540);
+    applyFurColor(btn.dataset.color);
+  });
+});
+
+// Restore saved color & turn mode
+try {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  if (saved.turnMode) applyTurnMode(saved.turnMode);
+  if (saved.furColor) applyFurColor(saved.furColor);
+} catch {
+  // Ignore parse/storage error
+}
 
 // ------------------------------------------------------------------
 // WEBXR SUPPORT
@@ -308,7 +393,7 @@ async function initWebXR() {
     const supported = await navigator.xr.isSessionSupported('immersive-vr');
     if (supported) {
       vrBtn.disabled = false;
-      vrStatusEl.textContent = 'WebXR ready — Push the ground/walls with your hands to jump & climb, Left stick walks, Right stick turns, X/Y wrist light.';
+      vrStatusEl.textContent = 'WebXR ready — Pure hands only (no joystick walk). Use the Spawn Computer to pick color & turn mode!';
     } else {
       vrBtn.disabled = true;
       vrStatusEl.textContent = 'WebXR API present, but no VR headset connected (try desktop mode or Meta Quest Browser).';

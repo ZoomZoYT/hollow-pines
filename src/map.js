@@ -306,27 +306,262 @@ export function buildHollowPinesMap(textures) {
   addLantern(4.2, 5.1, 20.5, 0xffc06a, 8.5, 18, false);
   addLantern(0, 5.4, 27.6, 0xffa84c, 7.0, 16, false);
 
-  // Iconic Gorilla Tag CRT Hub Terminal
-  const termMat = new THREE.MeshStandardMaterial({
-    map: textures.createTerminalTexture([
-      'HOLLOW PINES // CAMP TERM',
-      'OBJECTIVE: RECOVER 5 FUSES',
-      'SLOT FUSES AT GENERATOR BOX',
-      'WATCHTOWER [E]  |  CABIN [W]',
-      'GEN SHED [N]    |  MINES [NE]',
-      'TIP: CLIMB CHALK-MARKED WALLS',
-      'STATUS: CONTAINMENT BREACHED',
-    ]),
-    emissive: 0x3b2810,
-    emissiveIntensity: 0.7,
-    roughness: 0.4,
+  // Iconic Interactive Gorilla Tag Spawn Computer (Color + Turn Mode!)
+  const COLOR_OPTIONS = [
+    { name: 'CHARCOAL', hex: '#2c3038' },
+    { name: 'CRIMSON', hex: '#8c2d2d' },
+    { name: 'MOSS', hex: '#3a6b48' },
+    { name: 'GHOST', hex: '#c9ccd1' },
+    { name: 'AMBER', hex: '#c47e2b' },
+    { name: 'COBALT', hex: '#2e5678' },
+  ];
+
+  const compGroup = new THREE.Group();
+  compGroup.position.set(-3.85, 1.6, 22.8);
+  compGroup.rotation.y = 0.62; // Angled right toward player at spawn!
+
+  // Wooden pedestal desk
+  const deskMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.96, 0.95), mats.woodDark);
+  deskMesh.position.set(0, 0.48, 0);
+  compGroup.add(deskMesh);
+
+  // Desk collision box in world space (rough bounding box so player bumps desk cleanly)
+  colliders.push({
+    minX: -4.9,
+    maxX: -2.85,
+    minY: 1.6,
+    maxY: 2.58,
+    minZ: 21.85,
+    maxZ: 23.75,
+    surface: 'wood',
+    climbable: false,
+    isWall: true,
   });
-  const termDesk = addBox(-5.1, 2.35, 23.6, 1.2, 1.5, 2.2, mats.woodDark, { surface: 'wood', isWall: true });
-  const termScreen = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 1.85), termMat);
-  termScreen.position.set(-4.95, 3.65, 23.6);
-  termScreen.rotation.z = -0.1;
-  group.add(termScreen);
-  void termDesk;
+
+  // CRT Monitor casing
+  const monCase = new THREE.Mesh(
+    new THREE.BoxGeometry(1.92, 1.18, 0.56),
+    new THREE.MeshStandardMaterial({ color: 0x26292c, roughness: 0.62, metalness: 0.25 })
+  );
+  monCase.position.set(0, 1.56, -0.14);
+  compGroup.add(monCase);
+
+  // Dynamic CanvasTexture screen
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 512;
+  screenCanvas.height = 320;
+  const screenCtx = screenCanvas.getContext('2d');
+  const screenTex = new THREE.CanvasTexture(screenCanvas);
+  screenTex.colorSpace = THREE.SRGBColorSpace;
+
+  const screenMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.68, 0.98),
+    new THREE.MeshBasicMaterial({ map: screenTex })
+  );
+  screenMesh.position.set(0, 1.56, 0.15);
+  compGroup.add(screenMesh);
+
+  // Slanted keyboard bezel for physical VR hand-boop buttons!
+  const kbGroup = new THREE.Group();
+  kbGroup.position.set(0, 1.03, 0.24);
+  kbGroup.rotation.x = 0.42;
+  compGroup.add(kbGroup);
+
+  const kbPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(1.94, 0.08, 0.62),
+    new THREE.MeshStandardMaterial({ color: 0x1d2023, roughness: 0.7 })
+  );
+  kbGroup.add(kbPlate);
+
+  function makeKeyCapTex(text, bg = '#2b3236', fg = '#efe9dc') {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 72;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 160, 72);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(3, 3, 154, 66);
+    ctx.fillStyle = fg;
+    ctx.font = 'bold 28px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 80, 38);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  const computerButtons = [];
+
+  // Row 1: Turn Mode Buttons (SMOOTH | SNAP | NONE)
+  const turnModes = [
+    { value: 'smooth', label: 'SMOOTH' },
+    { value: 'snap', label: 'SNAP' },
+    { value: 'none', label: 'NONE' },
+  ];
+  turnModes.forEach((tm, idx) => {
+    const bx = (idx - 1) * 0.58;
+    const mat = new THREE.MeshStandardMaterial({
+      map: makeKeyCapTex(tm.label),
+      roughness: 0.45,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.09, 0.21), mat);
+    mesh.position.set(bx, 0.08, -0.14);
+    mesh.userData.computerBtn = true;
+    kbGroup.add(mesh);
+
+    const btn = {
+      id: `turn_${tm.value}`,
+      kind: 'turn',
+      value: tm.value,
+      label: tm.label,
+      mesh,
+      baseY: 0.08,
+      pressAnim: 0,
+      activeMat: mat,
+    };
+    mesh.userData.btnObj = btn;
+    computerButtons.push(btn);
+  });
+
+  // Row 2: 6 Glowing Fur Color Keys
+  COLOR_OPTIONS.forEach((opt, idx) => {
+    const bx = (idx - 2.5) * 0.29;
+    const colObj = new THREE.Color(opt.hex);
+    const mat = new THREE.MeshStandardMaterial({
+      color: colObj,
+      roughness: 0.35,
+      emissive: colObj.clone().multiplyScalar(0.18),
+      emissiveIntensity: 0.5,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.095, 0.21), mat);
+    mesh.position.set(bx, 0.08, 0.14);
+    mesh.userData.computerBtn = true;
+    kbGroup.add(mesh);
+
+    // Tiny rim highlight shown only when active
+    const ring = new THREE.Mesh(
+      new THREE.BoxGeometry(0.265, 0.04, 0.245),
+      new THREE.MeshBasicMaterial({ color: 0xffc864 })
+    );
+    ring.position.set(bx, 0.045, 0.14);
+    ring.visible = idx === 0;
+    kbGroup.add(ring);
+
+    const btn = {
+      id: `color_${opt.name.toLowerCase()}`,
+      kind: 'color',
+      value: opt.hex,
+      label: opt.name,
+      mesh,
+      ring,
+      baseY: 0.08,
+      pressAnim: 0,
+    };
+    mesh.userData.btnObj = btn;
+    computerButtons.push(btn);
+  });
+
+  // Subtle green/amber glow from CRT onto nearby deck
+  const compGlow = new THREE.PointLight(0xe6a84c, 3.2, 6.5, 1.8);
+  compGlow.position.set(0, 1.55, 0.72);
+  compGroup.add(compGlow);
+
+  group.add(compGroup);
+
+  const computerState = {
+    turnMode: 'smooth',
+    furColor: '#2c3038',
+    fuses: 0,
+  };
+
+  function refreshComputer(next = {}) {
+    if (next.turnMode) computerState.turnMode = next.turnMode;
+    if (next.furColor) computerState.furColor = next.furColor;
+    if (typeof next.fuses === 'number') computerState.fuses = next.fuses;
+
+    const colorMeta = COLOR_OPTIONS.find((c) => c.hex.toLowerCase() === computerState.furColor.toLowerCase()) || COLOR_OPTIONS[0];
+
+    // Draw crisp CRT display
+    screenCtx.fillStyle = '#081210';
+    screenCtx.fillRect(0, 0, 512, 320);
+    screenCtx.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let y = 0; y < 320; y += 4) screenCtx.fillRect(0, y, 512, 2);
+
+    screenCtx.strokeStyle = '#e8a848';
+    screenCtx.lineWidth = 5;
+    screenCtx.strokeRect(12, 12, 488, 296);
+
+    screenCtx.fillStyle = '#f0b858';
+    screenCtx.font = 'bold 26px monospace';
+    screenCtx.fillText('HOLLOW PINES // COMPUTER', 28, 52);
+
+    screenCtx.fillStyle = '#89a399';
+    screenCtx.font = '18px monospace';
+    screenCtx.fillText('─────────────────────────────────', 26, 76);
+
+    screenCtx.fillStyle = '#e8f1eb';
+    screenCtx.font = 'bold 24px monospace';
+    screenCtx.fillText('TURN MODE :', 30, 118);
+    screenCtx.fillStyle = '#62e093';
+    screenCtx.fillText(computerState.turnMode.toUpperCase(), 216, 118);
+
+    screenCtx.fillStyle = '#e8f1eb';
+    screenCtx.fillText('FUR COLOR :', 30, 162);
+    screenCtx.fillStyle = colorMeta.hex;
+    screenCtx.fillRect(216, 138, 32, 30);
+    screenCtx.strokeStyle = '#ffffff';
+    screenCtx.lineWidth = 2;
+    screenCtx.strokeRect(216, 138, 32, 30);
+    screenCtx.fillStyle = '#efe9dc';
+    screenCtx.fillText(colorMeta.name, 260, 162);
+
+    screenCtx.fillStyle = '#a8c2ba';
+    screenCtx.font = '20px monospace';
+    screenCtx.fillText('MOVEMENT  : HANDS ONLY (NO STICK)', 30, 210);
+    screenCtx.fillText(`FUSES     : ${computerState.fuses} / 5`, 30, 244);
+
+    screenCtx.fillStyle = '#f0b858';
+    screenCtx.font = 'bold 19px monospace';
+    screenCtx.fillText('TAP KEYS BELOW WITH YOUR HAND', 30, 286);
+
+    screenTex.needsUpdate = true;
+
+    // Update 3D keycap active glow states
+    for (const btn of computerButtons) {
+      if (btn.kind === 'turn') {
+        const active = btn.value === computerState.turnMode;
+        btn.mesh.material.emissive.setHex(active ? 0x267a44 : 0x000000);
+        btn.mesh.material.emissiveIntensity = active ? 0.95 : 0;
+        btn.baseY = active ? 0.095 : 0.075;
+      } else if (btn.kind === 'color') {
+        const active = btn.value.toLowerCase() === computerState.furColor.toLowerCase();
+        if (btn.ring) btn.ring.visible = active;
+        btn.baseY = active ? 0.098 : 0.075;
+      }
+    }
+  }
+
+  refreshComputer();
+
+  const computer = {
+    group: compGroup,
+    buttons: computerButtons,
+    refresh: refreshComputer,
+    press(btn) {
+      btn.pressAnim = 1.0;
+    },
+    update(dt) {
+      for (const btn of computerButtons) {
+        if (btn.pressAnim > 0) btn.pressAnim = Math.max(0, btn.pressAnim - dt * 5.2);
+        btn.mesh.position.y = btn.baseY - btn.pressAnim * 0.048;
+      }
+    },
+  };
 
   // Safe Hub Fuse Return Generator + Escape Gate
   const escapeGateGroup = new THREE.Group();
@@ -786,6 +1021,7 @@ export function buildHollowPinesMap(textures) {
       pos[i] += Math.sin(elapsed * 0.8 + i) * dt * 0.18;
     }
     sporeGeo.attributes.position.needsUpdate = true;
+    computer.update(dt);
   }
 
   function resetFuses() {
@@ -794,6 +1030,7 @@ export function buildHollowPinesMap(textures) {
       f.group.visible = true;
     }
     escapeGate.reset();
+    computer.refresh({ fuses: 0 });
   }
 
   return {
@@ -803,6 +1040,7 @@ export function buildHollowPinesMap(textures) {
     safeZone,
     mineZone,
     escapeGate,
+    computer,
     wayPoints,
     landmarks,
     spawnPos: new THREE.Vector3(0, 2.8, 25.8),
