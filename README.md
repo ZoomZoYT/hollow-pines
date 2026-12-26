@@ -5,8 +5,12 @@ A playable 3D **WebXR & Desktop** Gorilla Tag horror fangame set in the foggy **
 ## Play in VR
 Open the GitHub Pages link in your headset browser (Meta Quest Browser, Pico, Wolvic, etc.) and click **ENTER VR (WEBXR)**.
 
-- **Move / Climb:** Hold **Grip** or **Trigger** on either controller (or touch your hands to surfaces) and push off the ground, boulders, cabin walls, and chalk-marked pinch-climb walls.
+- **Walk / Move:** Left thumbstick moves in the direction you look (smooth ground friction).
+- **Gorilla Climb / Push:** Hold **Grip** or **Trigger** and push off the ground, boulders, cabin walls, and chalk-marked pinch-climb walls (with haptics).
+- **Finger Animations:** **Trigger** bends your index finger, **Grip** curls middle/ring/pinky, and button/stick touch moves your thumb.
+- **Jump / Wall-Kick:** Right **A** / **B** button.
 - **Turn:** Right thumbstick left/right.
+- **Wrist Flashlight:** Left **X** / **Y** button.
 - **Collect Fuses:** Move close to the 5 glowing amber fuses hidden around the camp.
 - **Escape:** Return all 5 fuses to the **Safe Stump** (where The Hollow cannot enter) and pass through the green **Escape Gate**.
 

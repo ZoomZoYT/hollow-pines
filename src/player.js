@@ -1,9 +1,169 @@
 import * as THREE from 'three';
 
 const GRAVITY = -22.0;
-const PLAYER_RADIUS = 0.44;
+const PLAYER_RADIUS = 0.42;
 const STAND_HEIGHT = 1.68;
 const CROUCH_HEIGHT = 1.05;
+const PALM_RADIUS = 0.085;
+
+// Builds an articulated low-poly Gorilla Tag hand with furred forearm,
+// sculpted palm, knuckle ridge, and 5 jointed fingers (2 segments each).
+function createArticulatedGorillaHand(side = 1, furColor = '#2c3038') {
+  // side: -1 = left hand, +1 = right hand
+  const root = new THREE.Group();
+
+  const furMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(furColor),
+    roughness: 0.9,
+    metalness: 0.02,
+    flatShading: true,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0x3f3632,
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const padMat = new THREE.MeshStandardMaterial({
+    color: 0x2b2422,
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2d30,
+    roughness: 0.55,
+    metalness: 0.3,
+  });
+
+  // Forearm extending backward (+Z) from wrist
+  const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.105, 0.30), furMat);
+  forearm.position.set(0, 0.005, 0.19);
+  root.add(forearm);
+
+  // Tapered fur tuft cuff at wrist
+  const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.114, 0.065), furMat);
+  cuff.position.set(0, 0.004, 0.055);
+  root.add(cuff);
+
+  // Subtle wristband (left wrist gets the tactical light housing!)
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.118, 0.036), strapMat);
+  band.position.set(0, 0.005, 0.095);
+  root.add(band);
+
+  // Hand anchor (slight forward tilt feels natural for Gorilla Tag knuckle slaps)
+  const handGroup = new THREE.Group();
+  handGroup.position.set(0, 0, 0.02);
+  root.add(handGroup);
+
+  // Main back-of-hand (furred) + inner palm pad (dark skin)
+  const palmBack = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.044, 0.125), furMat);
+  palmBack.position.set(0, 0.016, -0.055);
+  const palmPad = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.032, 0.115), padMat);
+  palmPad.position.set(0, -0.018, -0.054);
+  const knuckleRidge = new THREE.Mesh(new THREE.BoxGeometry(0.126, 0.036, 0.036), skinMat);
+  knuckleRidge.position.set(0, 0.008, -0.116);
+  handGroup.add(palmBack, palmPad, knuckleRidge);
+
+  // Palm contact point (at actual bottom/center of palm for crisp collision)
+  const palmContact = new THREE.Object3D();
+  palmContact.position.set(0, -0.032, -0.075);
+  handGroup.add(palmContact);
+
+  // Helper to build a 2-segment jointed finger
+  function makeFinger(x, y, z, width, seg1Len, seg2Len, splayY = 0) {
+    const base = new THREE.Group();
+    base.position.set(x, y, z);
+    base.rotation.y = splayY;
+
+    const seg1 = new THREE.Mesh(new THREE.BoxGeometry(width, width * 0.88, seg1Len), skinMat);
+    seg1.position.set(0, 0, -seg1Len * 0.5);
+    base.add(seg1);
+
+    const mid = new THREE.Group();
+    mid.position.set(0, 0, -seg1Len);
+    const seg2 = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.88, width * 0.8, seg2Len),
+      padMat
+    );
+    seg2.position.set(0, 0, -seg2Len * 0.5);
+    mid.add(seg2);
+    base.add(mid);
+
+    handGroup.add(base);
+    return { base, mid, splayY, curl: 0 };
+  }
+
+  // Note: for Left hand (side=-1), thumb is on +X; for Right hand (side=+1), thumb is on -X
+  const thumbSide = -side;
+  const fingerOrder = [
+    { name: 'index',  x: thumbSide * 0.044, w: 0.025, l1: 0.056, l2: 0.044, splay: thumbSide * 0.08 },
+    { name: 'middle', x: thumbSide * 0.015, w: 0.026, l1: 0.064, l2: 0.048, splay: thumbSide * 0.02 },
+    { name: 'ring',   x: -thumbSide * 0.015, w: 0.024, l1: 0.058, l2: 0.044, splay: -thumbSide * 0.03 },
+    { name: 'pinky',  x: -thumbSide * 0.044, w: 0.021, l1: 0.046, l2: 0.036, splay: -thumbSide * 0.09 },
+  ];
+
+  const fingers = {};
+  for (const spec of fingerOrder) {
+    fingers[spec.name] = makeFinger(spec.x, 0.004, -0.122, spec.w, spec.l1, spec.l2, spec.splay);
+  }
+
+  // Opposable Gorilla Thumb
+  const thumbPivot = new THREE.Group();
+  thumbPivot.position.set(thumbSide * 0.066, -0.01, -0.048);
+  thumbPivot.rotation.set(0.15, thumbSide * 0.65, -thumbSide * 0.45);
+  const tSeg1 = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.026, 0.046), skinMat);
+  tSeg1.position.set(0, 0, -0.023);
+  const thumbMid = new THREE.Group();
+  thumbMid.position.set(0, 0, -0.046);
+  const tSeg2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.023, 0.038), padMat);
+  tSeg2.position.set(0, 0, -0.019);
+  thumbMid.add(tSeg2);
+  thumbPivot.add(tSeg1, thumbMid);
+  handGroup.add(thumbPivot);
+
+  fingers.thumb = { base: thumbPivot, mid: thumbMid, side: thumbSide, curl: 0 };
+
+  // Mirror wrist flashlight lamp mount placeholder (hidden unless attached to left wrist)
+  const lightMount = new THREE.Object3D();
+  lightMount.position.set(0, 0.072, 0.088);
+  root.add(lightMount);
+
+  // Smoothly sets curl (0 = open/flat, 1 = tight fist) for each finger
+  function setPose(target, lerpFactor = 0.35) {
+    const map = [
+      ['index', target.index ?? 0.2],
+      ['middle', target.middle ?? 0.25],
+      ['ring', target.ring ?? 0.3],
+      ['pinky', target.pinky ?? 0.35],
+    ];
+    for (const [name, goal] of map) {
+      const f = fingers[name];
+      f.curl = THREE.MathUtils.lerp(f.curl, THREE.MathUtils.clamp(goal, 0, 1), lerpFactor);
+      // Curl downward around X (negative X curls palm-side down!)
+      f.base.rotation.x = -(0.06 + f.curl * 1.28);
+      f.mid.rotation.x = -(0.08 + f.curl * 1.38);
+    }
+
+    const tf = fingers.thumb;
+    tf.curl = THREE.MathUtils.lerp(tf.curl, THREE.MathUtils.clamp(target.thumb ?? 0.2, 0, 1), lerpFactor);
+    tf.base.rotation.x = -(0.08 + tf.curl * 0.65);
+    tf.base.rotation.y = tf.side * (0.68 - tf.curl * 0.42);
+    tf.mid.rotation.x = -(0.05 + tf.curl * 0.95);
+  }
+
+  return {
+    root,
+    handGroup,
+    palmContact,
+    lightMount,
+    furMat,
+    fingers,
+    setPose,
+    setSide(newSide) {
+      if (newSide === side) return;
+      root.scale.x = -1; // Cleanly mirror geometry if handedness swaps
+    },
+  };
+}
 
 export class GorillaPlayer {
   constructor(camera, scene, renderer, map, audio) {
@@ -18,11 +178,11 @@ export class GorillaPlayer {
     this.rig.add(camera);
     scene.add(this.rig);
 
-    this.pos = map.spawnPos.clone();
+    this.pos = new THREE.Vector3(map.spawnPos.x, 1.6 + STAND_HEIGHT, map.spawnPos.z);
     this.vel = new THREE.Vector3();
     this.yaw = 0;
-    this.pitch = -0.14;
-    this.grounded = false;
+    this.pitch = -0.1;
+    this.grounded = true;
     this.groundSurface = 'wood';
     this.crouching = false;
     this.currentHeight = STAND_HEIGHT;
@@ -40,7 +200,14 @@ export class GorillaPlayer {
     this.stepAccum = 0;
     this.grabCooldown = 0;
     this.wallJumpCooldown = 0;
+    this.jumpCooldown = 0;
+    this.lightToggleCooldown = 0;
+    this.snapCooldown = 0;
     this.noiseLevel = 0;
+
+    this._xrPrevHead = new THREE.Vector3();
+    this._xrHeadReady = false;
+    this._xrButtonPrev = {};
 
     this._buildFlashlight();
     this._buildDesktopHands();
@@ -49,68 +216,88 @@ export class GorillaPlayer {
   }
 
   _buildFlashlight() {
-    this.flashlight = new THREE.SpotLight(0xfff0d4, 24, 34, Math.PI * 0.24, 0.55, 1.35);
+    this.flashlight = new THREE.SpotLight(0xfff0d4, 24, 34, Math.PI * 0.25, 0.55, 1.35);
     this.flashlight.position.set(0.24, -0.18, -0.1);
     this.flashlight.target.position.set(0, -0.12, -10);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
-  }
 
-  _makeGorillaHandMat() {
-    return new THREE.MeshStandardMaterial({
-      color: this.furColor.clone(),
-      roughness: 0.9,
-      flatShading: true,
-    });
-  }
-
-  _buildGorillaHandMesh(side = 1) {
-    const group = new THREE.Group();
-    const furMat = this._makeGorillaHandMat();
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x3b3533, roughness: 0.85, flatShading: true });
-
-    // Thick blocky Gorilla Tag forearm + knuckle palm!
-    const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.36), furMat);
-    forearm.position.set(0, 0, 0.16);
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.17), skinMat);
-    palm.position.set(0, -0.02, -0.06);
-    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.09), skinMat);
-    thumb.position.set(-side * 0.08, -0.02, -0.03);
-    group.add(forearm, palm, thumb);
-    return { group, furMat };
+    // Subtle visual flashlight lens bezel for left wrist in VR
+    this.wristLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.028, 0.04, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffe9b5 })
+    );
+    this.wristLens.rotation.x = Math.PI / 2;
+    this.wristLens.visible = false;
   }
 
   _buildDesktopHands() {
     this.desktopHands = new THREE.Group();
-    this.dHandL = this._buildGorillaHandMesh(-1);
-    this.dHandR = this._buildGorillaHandMesh(1);
-    this.dHandL.group.position.set(-0.34, -0.34, -0.44);
-    this.dHandR.group.position.set(0.34, -0.34, -0.44);
-    this.desktopHands.add(this.dHandL.group, this.dHandR.group);
+    this.dHandL = createArticulatedGorillaHand(-1, this.furColor.getStyle());
+    this.dHandR = createArticulatedGorillaHand(1, this.furColor.getStyle());
+    this.dHandL.root.position.set(-0.32, -0.30, -0.44);
+    this.dHandR.root.position.set(0.32, -0.30, -0.44);
+    this.dHandL.root.rotation.set(0.28, 0.14, 0.08);
+    this.dHandR.root.rotation.set(0.28, -0.14, -0.08);
+    this.desktopHands.add(this.dHandL.root, this.dHandR.root);
     this.camera.add(this.desktopHands);
   }
 
   _buildXRControllers() {
     this.xrHands = [];
     for (let i = 0; i < 2; i++) {
-      const ctrl = this.renderer.xr.getController(i);
-      const hand = this._buildGorillaHandMesh(i === 0 ? -1 : 1);
-      hand.group.rotation.x = 0.25;
-      ctrl.add(hand.group);
-      this.rig.add(ctrl);
+      // Use getControllerGrip so the hand sits naturally at your real palm/grip!
+      const grip = this.renderer.xr.getControllerGrip(i);
+      const defaultSide = i === 0 ? -1 : 1;
+      const hand = createArticulatedGorillaHand(defaultSide, this.furColor.getStyle());
+      hand.root.position.set(0, -0.01, 0.03);
+      hand.root.rotation.x = -0.32;
+      grip.add(hand.root);
+      this.rig.add(grip);
 
       const state = {
-        ctrl,
+        index: i,
+        grip,
         hand,
-        prevLocalPos: new THREE.Vector3(),
-        grabbing: false,
+        handedness: defaultSide === -1 ? 'left' : 'right',
+        inputSource: null,
+        prevLocalPalm: new THREE.Vector3(),
         primed: false,
-        side: i,
+        grabbing: false,
+        triggerVal: 0,
+        gripVal: 0,
+        thumbVal: 0,
       };
-      ctrl.addEventListener('squeezestart', () => { state.grabbing = true; });
-      ctrl.addEventListener('squeezeend', () => { state.grabbing = false; });
-      ctrl.addEventListener('selectstart', () => { state.grabbing = true; });
-      ctrl.addEventListener('selectend', () => { state.grabbing = false; });
+
+      grip.addEventListener('connected', (e) => {
+        state.inputSource = e.data;
+        state.handedness = e.data.handedness || (i === 0 ? 'left' : 'right');
+        state.primed = false;
+        // Recreate mesh with correct thumb side if handedness swapped
+        const desiredSide = state.handedness === 'left' ? -1 : 1;
+        grip.remove(state.hand.root);
+        state.hand = createArticulatedGorillaHand(desiredSide, this.furColor.getStyle());
+        state.hand.root.position.set(0, -0.01, 0.03);
+        state.hand.root.rotation.x = -0.32;
+        grip.add(state.hand.root);
+
+        if (state.handedness === 'left') {
+          this.wristLens.visible = true;
+          state.hand.lightMount.add(this.wristLens);
+        }
+      });
+
+      grip.addEventListener('disconnected', () => {
+        state.inputSource = null;
+        state.primed = false;
+        state.grabbing = false;
+      });
+
+      grip.addEventListener('squeezestart', () => { state.grabbing = true; });
+      grip.addEventListener('squeezeend', () => { state.grabbing = false; });
+      grip.addEventListener('selectstart', () => { state.grabbing = true; });
+      grip.addEventListener('selectend', () => { state.grabbing = false; });
+
       this.xrHands.push(state);
     }
   }
@@ -128,21 +315,31 @@ export class GorillaPlayer {
   }
 
   reset() {
-    this.pos.copy(this.map.spawnPos);
+    // Land solidly on Safe Stump deck (y = 1.6) on frame 1 so you never drop/float
+    this.pos.set(this.map.spawnPos.x, 1.6 + STAND_HEIGHT, this.map.spawnPos.z);
     this.vel.set(0, 0, 0);
     this.yaw = 0;
     this.pitch = -0.1;
-    this.grounded = false;
+    this.grounded = true;
+    this.groundSurface = 'wood';
     this.crouching = false;
     this.battery = 1.0;
     this.flashlightOn = true;
     this.noiseLevel = 0;
+    this._xrHeadReady = false;
+    for (const xh of this.xrHands) {
+      xh.primed = false;
+      xh.grabbing = false;
+    }
     this.syncRig();
   }
 
   syncRig() {
     if (this.renderer.xr.isPresenting) {
-      this.rig.position.set(this.pos.x, this.pos.y - this.currentHeight, this.pos.z);
+      // Rig base sits directly at foot height; WebXR head pose provides real eye elevation
+      const footY = this.pos.y - this.currentHeight;
+      this.rig.position.set(this.pos.x, footY, this.pos.z);
+      this.rig.rotation.set(0, this.yaw, 0);
       this.desktopHands.visible = false;
     } else {
       this.desktopHands.visible = true;
@@ -224,6 +421,7 @@ export class GorillaPlayer {
     if (this.grounded) {
       this.vel.y = 8.4;
       this.grounded = false;
+      this.jumpCooldown = 0.22;
       this.noiseLevel = Math.max(this.noiseLevel, 15);
       this.audio.playJump();
       this.swingPhase += 1.6;
@@ -247,7 +445,6 @@ export class GorillaPlayer {
     if (this.grabCooldown > 0) return;
     const wall = this._nearestClimbableWall(1.42);
     if (wall) {
-      // Push UP & slightly away from wall (feels awesome in pinch-climb chutes!)
       this.vel.y = Math.max(this.vel.y, 7.6);
       this.vel.x += wall.nx * 2.2;
       this.vel.z += wall.nz * 2.2;
@@ -255,6 +452,248 @@ export class GorillaPlayer {
       this.noiseLevel = Math.max(this.noiseLevel, 11);
       this.audio.playSlap(wall.c.surface, 0.85);
       this.swingPhase += 2.2;
+    }
+  }
+
+  _pulseHaptic(src, strength = 0.35, duration = 35) {
+    try {
+      const act = src?.gamepad?.hapticActuators?.[0];
+      if (act && act.pulse) act.pulse(strength, duration);
+    } catch {
+      // Ignore if device lacks haptics
+    }
+  }
+
+  _isPalmTouchingSurface(worldPalm, footY) {
+    // Ground valley floor
+    if (worldPalm.y <= PALM_RADIUS + 0.04) {
+      return { hit: true, surface: 'grass', isFloor: true };
+    }
+
+    // Check colliders with tight real palm contact radius (prevents floating!)
+    for (const c of this.map.colliders) {
+      if (
+        worldPalm.x < c.minX - PALM_RADIUS ||
+        worldPalm.x > c.maxX + PALM_RADIUS ||
+        worldPalm.z < c.minZ - PALM_RADIUS ||
+        worldPalm.z > c.maxZ + PALM_RADIUS
+      ) {
+        continue;
+      }
+
+      if (c.slope) {
+        const coord = c.slope.axis === 'z' ? worldPalm.z : worldPalm.x;
+        const t = THREE.MathUtils.clamp(
+          (coord - c.slope.start) / (c.slope.end - c.slope.start),
+          0,
+          1
+        );
+        const surfY = THREE.MathUtils.lerp(c.slope.yStart, c.slope.yEnd, t);
+        if (worldPalm.y <= surfY + PALM_RADIUS + 0.06 && worldPalm.y >= surfY - 0.35) {
+          return { hit: true, surface: c.surface, isFloor: true };
+        }
+        continue;
+      }
+
+      if (worldPalm.y >= c.minY - PALM_RADIUS && worldPalm.y <= c.maxY + PALM_RADIUS) {
+        const onTop = worldPalm.y >= c.maxY - 0.14 && footY <= c.maxY + 0.6;
+        return { hit: true, surface: c.surface, isFloor: onTop };
+      }
+    }
+
+    return { hit: false, surface: 'grass', isFloor: false };
+  }
+
+  _updateXRAndLocomotion(dt, elapsed) {
+    const session = this.renderer.xr.getSession();
+    if (!session) return;
+
+    const footY = this.pos.y - this.currentHeight;
+    let moveX = 0;
+    let moveZ = 0;
+    let leftWristOn = this.flashlightOn;
+    let anyPush = false;
+
+    // 1. Read thumbsticks & buttons cleanly on BOTH controllers
+    for (const xh of this.xrHands) {
+      const src = xh.inputSource;
+      const gp = src?.gamepad;
+      let trig = xh.grabbing ? 1 : 0;
+      let grip = xh.grabbing ? 1 : 0;
+      let thumb = 0;
+
+      if (gp) {
+        // Button 0 = trigger, 1 = squeeze/grip, 3 = thumbstick press, 4 = A/X, 5 = B/Y
+        trig = gp.buttons[0] ? gp.buttons[0].value : trig;
+        grip = gp.buttons[1] ? gp.buttons[1].value : grip;
+        const stickTouch = gp.buttons[3]?.touched || gp.buttons[3]?.pressed;
+        const faceTouch = gp.buttons[4]?.touched || gp.buttons[4]?.pressed || gp.buttons[5]?.touched || gp.buttons[5]?.pressed;
+        thumb = faceTouch ? 0.95 : stickTouch ? 0.55 : Math.max(trig, grip) * 0.45;
+
+        const btnA = !!gp.buttons[4]?.pressed;
+        const btnB = !!gp.buttons[5]?.pressed;
+        const keyA = `${xh.handedness}_a`;
+        const keyB = `${xh.handedness}_b`;
+
+        if (xh.handedness === 'left') {
+          // Left thumbstick walks smoothly in headset-facing direction!
+          if (gp.axes.length >= 2) {
+            const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+            const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1];
+            if (Math.abs(ax) > 0.14) moveX = ax;
+            if (Math.abs(ay) > 0.14) moveZ = ay;
+          }
+          // X or Y button toggles wrist flashlight
+          if ((btnA && !this._xrButtonPrev[keyA]) || (btnB && !this._xrButtonPrev[keyB])) {
+            if (this.lightToggleCooldown <= 0) {
+              this.toggleFlashlight();
+              leftWristOn = this.flashlightOn;
+              this.lightToggleCooldown = 0.25;
+              this._pulseHaptic(src, 0.2, 22);
+            }
+          }
+        } else if (xh.handedness === 'right') {
+          // Right thumbstick smooth/fast turn
+          if (gp.axes.length >= 2) {
+            const turnX = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0];
+            if (Math.abs(turnX) > 0.22) {
+              this.yaw -= turnX * dt * 2.5;
+            }
+          }
+          // A or B button jumps / wall-kicks!
+          if ((btnA && !this._xrButtonPrev[keyA]) || (btnB && !this._xrButtonPrev[keyB])) {
+            if (this.jumpCooldown <= 0) {
+              this._tryJumpOrWallKick();
+              this._pulseHaptic(src, 0.35, 32);
+            }
+          }
+        }
+
+        this._xrButtonPrev[keyA] = btnA;
+        this._xrButtonPrev[keyB] = btnB;
+      }
+
+      // Live finger animation matching real controller trigger / grip / thumb!
+      xh.triggerVal = THREE.MathUtils.lerp(xh.triggerVal, trig, 0.45);
+      xh.gripVal = THREE.MathUtils.lerp(xh.gripVal, grip, 0.45);
+      xh.thumbVal = THREE.MathUtils.lerp(xh.thumbVal, thumb, 0.4);
+
+      const idleBreath = Math.sin(elapsed * 2.4 + xh.index) * 0.04;
+      xh.hand.setPose({
+        index: xh.triggerVal * 0.96 + 0.06 + idleBreath,
+        middle: xh.gripVal * 0.98 + 0.08 + idleBreath,
+        ring: xh.gripVal * 0.98 + 0.12 + idleBreath,
+        pinky: xh.gripVal * 0.98 + 0.16 + idleBreath,
+        thumb: xh.thumbVal * 0.9 + 0.12,
+      }, 0.45);
+
+      // True Gorilla Tag hand-push physics (using exact palm world point!)
+      const localPalm = xh.hand.palmContact.getWorldPosition(new THREE.Vector3());
+      const worldPalm = localPalm.clone();
+      // Convert to rig-local delta so turning/moving the rig doesn't create phantom velocity!
+      this.rig.worldToLocal(localPalm);
+
+      if (!xh.primed) {
+        xh.prevLocalPalm.copy(localPalm);
+        xh.primed = true;
+        continue;
+      }
+
+      const handDelta = localPalm.clone().sub(xh.prevLocalPalm);
+      xh.prevLocalPalm.copy(localPalm);
+
+      const speedSq = handDelta.lengthSq();
+      // Ignore tiny hand micro-jitter so standing still NEVER makes you float
+      if (speedSq < 0.000035 || speedSq > 0.35) continue;
+
+      const touch = this._isPalmTouchingSurface(worldPalm, footY);
+      const holdingNearWall = grip > 0.55 && this._nearestClimbableWall(1.32);
+
+      if (touch.hit || holdingNearWall) {
+        // Opposite direction of hand motion in world space
+        const pushLocal = handDelta.clone().multiplyScalar(-1.0 / Math.max(dt, 0.012));
+        pushLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+
+        const horizPush = Math.hypot(pushLocal.x, pushLocal.z);
+        const upPush = pushLocal.y;
+
+        // Only launch upward when intentionally pushing DOWN fast (> 0.6 m/s)
+        if (horizPush > 0.45 || upPush > 0.6) {
+          this.vel.x = THREE.MathUtils.clamp(pushLocal.x * 1.15, -9.5, 9.5);
+          this.vel.z = THREE.MathUtils.clamp(pushLocal.z * 1.15, -9.5, 9.5);
+          if (upPush > 0.6) {
+            this.vel.y = Math.max(this.vel.y, Math.min(8.6, upPush * 1.18));
+            this.grounded = false;
+          }
+          anyPush = true;
+
+          if (this.grabCooldown <= 0) {
+            this.audio.playSlap(touch.surface, Math.min(1, horizPush / 6));
+            this._pulseHaptic(src, 0.38, 32);
+            this.grabCooldown = 0.16;
+            this.noiseLevel = Math.max(this.noiseLevel, 12);
+          }
+        }
+      }
+    }
+
+    // 2. Smooth headset-facing thumbstick locomotion (with solid ground feel!)
+    if (!anyPush && (Math.abs(moveX) > 0 || Math.abs(moveZ) > 0)) {
+      const xrCam = this.renderer.xr.getCamera(this.camera);
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(xrCam.quaternion);
+      forward.y = 0;
+      if (forward.lengthSq() > 0.0001) forward.normalize();
+      else forward.set(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+      const wish = new THREE.Vector3()
+        .addScaledVector(forward, -moveZ)
+        .addScaledVector(right, moveX);
+      const speed = 5.8;
+      if (wish.lengthSq() > 1) wish.normalize();
+      wish.multiplyScalar(speed);
+
+      const accel = this.grounded ? 14 : 4.5;
+      this.vel.x = THREE.MathUtils.lerp(this.vel.x, wish.x, Math.min(1, dt * accel));
+      this.vel.z = THREE.MathUtils.lerp(this.vel.z, wish.z, Math.min(1, dt * accel));
+
+      if (this.grounded && Math.hypot(this.vel.x, this.vel.z) > 1.2) {
+        this.stepAccum += dt * 2.4;
+        if (this.stepAccum >= 1) {
+          this.stepAccum = 0;
+          this.audio.playSlap(this.groundSurface, 0.5);
+          this.noiseLevel = Math.max(this.noiseLevel, 10);
+        }
+      }
+    } else if (!anyPush) {
+      // CRITICAL FIX: Solid ground friction & gentle air drag so you NEVER float or slide forever!
+      const drag = this.grounded ? 10.5 : 1.15;
+      const damp = Math.exp(-drag * dt);
+      this.vel.x *= damp;
+      this.vel.z *= damp;
+      if (this.grounded && Math.abs(this.vel.x) < 0.04) this.vel.x = 0;
+      if (this.grounded && Math.abs(this.vel.z) < 0.04) this.vel.z = 0;
+    }
+
+    // 3. Also let real physical room-scale walking slightly keep head centered in flashlight
+    const leftHand = this.xrHands.find((h) => h.handedness === 'left');
+    if (leftHand && this.wristLens.visible) {
+      this.wristLens.material.color.setHex(leftWristOn ? 0xffe9b5 : 0x26292c);
+    }
+
+    // Sync flashlight to left wrist in VR when connected, otherwise head
+    if (leftHand && leftHand.inputSource) {
+      const lp = new THREE.Vector3();
+      const lq = new THREE.Quaternion();
+      leftHand.grip.getWorldPosition(lp);
+      leftHand.grip.getWorldQuaternion(lq);
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(lq);
+      if (this.flashlight.parent !== this.scene) {
+        this.scene.add(this.flashlight);
+        this.scene.add(this.flashlight.target);
+      }
+      this.flashlight.position.copy(lp);
+      this.flashlight.target.position.copy(lp).addScaledVector(dir, 10);
     }
   }
 
@@ -269,73 +708,12 @@ export class GorillaPlayer {
     );
   }
 
-  _applyXRHandLocomotion(dt) {
-    // True Gorilla Tag arm-push locomotion in VR!
-    const session = this.renderer.xr.getSession();
-    if (!session) return;
-
-    // Right thumbstick snap turn
-    for (const src of session.inputSources) {
-      if (src.handedness === 'right' && src.gamepad && src.gamepad.axes.length >= 4) {
-        const turnX = src.gamepad.axes[2];
-        if (Math.abs(turnX) > 0.35) {
-          this.yaw -= turnX * dt * 2.4;
-          this.rig.rotation.y = this.yaw;
-        }
-      }
-    }
-
-    for (const xh of this.xrHands) {
-      const cur = xh.ctrl.position.clone();
-      if (!xh.primed) {
-        xh.prevLocalPos.copy(cur);
-        xh.primed = true;
-        continue;
-      }
-      const delta = cur.clone().sub(xh.prevLocalPos);
-      xh.prevLocalPos.copy(cur);
-
-      const worldHand = new THREE.Vector3();
-      xh.ctrl.getWorldPosition(worldHand);
-
-      // Check contact against any nearby collider OR trigger/grip held near a surface
-      let nearSurface = worldHand.y <= 0.32;
-      let hitSurface = 'grass';
-      if (!nearSurface) {
-        for (const c of this.map.colliders) {
-          if (
-            worldHand.x > c.minX - 0.22 && worldHand.x < c.maxX + 0.22 &&
-            worldHand.y > c.minY - 0.22 && worldHand.y < c.maxY + 0.25 &&
-            worldHand.z > c.minZ - 0.22 && worldHand.z < c.maxZ + 0.22
-          ) {
-            nearSurface = true;
-            hitSurface = c.surface;
-            break;
-          }
-        }
-      }
-
-      if (nearSurface || (xh.grabbing && this._nearestClimbableWall(1.45))) {
-        const push = delta.clone().multiplyScalar(-1.35);
-        push.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
-        if (push.length() > 0.015) {
-          this.vel.x = THREE.MathUtils.clamp(this.vel.x + push.x / Math.max(dt, 0.012) * 0.22, -10.5, 10.5);
-          this.vel.z = THREE.MathUtils.clamp(this.vel.z + push.z / Math.max(dt, 0.012) * 0.22, -10.5, 10.5);
-          this.vel.y = THREE.MathUtils.clamp(this.vel.y + Math.max(0, push.y / Math.max(dt, 0.012) * 0.26), -12, 10);
-          if (this.grabCooldown <= 0) {
-            this.audio.playSlap(hitSurface, 0.75);
-            this.grabCooldown = 0.16;
-            this.noiseLevel = Math.max(this.noiseLevel, 12);
-          }
-        }
-      }
-    }
-  }
-
   update(dt, elapsed, active) {
     this._canAct = active;
     this.grabCooldown = Math.max(0, this.grabCooldown - dt);
     this.wallJumpCooldown = Math.max(0, this.wallJumpCooldown - dt);
+    this.jumpCooldown = Math.max(0, this.jumpCooldown - dt);
+    this.lightToggleCooldown = Math.max(0, this.lightToggleCooldown - dt);
     this.noiseLevel = Math.max(0, this.noiseLevel - dt * 16);
 
     if (!active) {
@@ -363,8 +741,16 @@ export class GorillaPlayer {
     this.flashlight.intensity = this.flashlightOn ? 24 * lowFlicker : 0;
 
     if (this.renderer.xr.isPresenting) {
-      this._applyXRHandLocomotion(dt);
+      this._updateXRAndLocomotion(dt, elapsed);
     } else {
+      // Ensure desktop flashlight stays attached to head camera
+      if (this.flashlight.parent !== this.camera) {
+        this.camera.add(this.flashlight);
+        this.camera.add(this.flashlight.target);
+        this.flashlight.position.set(0.24, -0.18, -0.1);
+        this.flashlight.target.position.set(0, -0.12, -10);
+      }
+
       // Desktop WASD Gorilla Locomotion
       let mx = 0;
       let mz = 0;
@@ -403,23 +789,40 @@ export class GorillaPlayer {
         this.swingPhase += dt * 1.5;
       }
 
-      // Expressive first-person gorilla arms animation
-      const amp = this.grounded ? Math.min(0.18, horizSpeed * 0.022) : 0.14;
-      this.dHandL.group.position.set(
-        -0.34,
-        -0.33 + Math.sin(this.swingPhase) * amp,
+      // Expressive first-person gorilla arms & finger animations on desktop
+      const amp = this.grounded ? Math.min(0.16, horizSpeed * 0.02) : 0.12;
+      this.dHandL.root.position.set(
+        -0.32,
+        -0.30 + Math.sin(this.swingPhase) * amp,
         -0.44 - Math.cos(this.swingPhase) * amp * 0.65
       );
-      this.dHandR.group.position.set(
-        0.34,
-        -0.33 + Math.sin(this.swingPhase + Math.PI) * amp,
+      this.dHandR.root.position.set(
+        0.32,
+        -0.30 + Math.sin(this.swingPhase + Math.PI) * amp,
         -0.44 - Math.cos(this.swingPhase + Math.PI) * amp * 0.65
       );
-      this.dHandL.group.rotation.x = Math.sin(this.swingPhase) * 0.25;
-      this.dHandR.group.rotation.x = Math.sin(this.swingPhase + Math.PI) * 0.25;
+      this.dHandL.root.rotation.x = 0.28 + Math.sin(this.swingPhase) * 0.24;
+      this.dHandR.root.rotation.x = 0.28 + Math.sin(this.swingPhase + Math.PI) * 0.24;
+
+      const fistCurl = this.dragging ? 0.92 : sprinting ? 0.72 : !this.grounded ? 0.55 : 0.24;
+      const idleWave = Math.sin(elapsed * 2.3) * 0.06;
+      this.dHandL.setPose({
+        index: fistCurl + idleWave,
+        middle: fistCurl + 0.06 + idleWave,
+        ring: fistCurl + 0.1 + idleWave,
+        pinky: fistCurl + 0.14 + idleWave,
+        thumb: fistCurl * 0.85,
+      }, 0.25);
+      this.dHandR.setPose({
+        index: fistCurl - idleWave,
+        middle: fistCurl + 0.06 - idleWave,
+        ring: fistCurl + 0.1 - idleWave,
+        pinky: fistCurl + 0.14 - idleWave,
+        thumb: fistCurl * 0.85,
+      }, 0.25);
     }
 
-    // Gravity & physics integration
+    // Gravity & physics integration (always grounds you firmly!)
     this.vel.y += GRAVITY * dt;
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
@@ -449,7 +852,7 @@ export class GorillaPlayer {
   _resolveHorizontalCollisions() {
     const footY = this.pos.y - this.currentHeight;
     const headY = this.pos.y + 0.12;
-    const stepAllowance = 0.52;
+    const stepAllowance = 0.54;
 
     for (const c of this.map.colliders) {
       if (c.slope) continue;
@@ -468,7 +871,6 @@ export class GorillaPlayer {
           this.pos.x += (dx / dist) * push;
           this.pos.z += (dz / dist) * push;
         } else {
-          // Inside box edge fallback: push out along nearest axis
           const dl = Math.abs(this.pos.x - c.minX);
           const dr = Math.abs(c.maxX - this.pos.x);
           const df = Math.abs(this.pos.z - c.minZ);

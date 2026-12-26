@@ -49,6 +49,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
 renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
 
 const scene = new THREE.Scene();
 const fogColor = new THREE.Color('#0d1a20');
@@ -307,7 +308,7 @@ async function initWebXR() {
     const supported = await navigator.xr.isSessionSupported('immersive-vr');
     if (supported) {
       vrBtn.disabled = false;
-      vrStatusEl.textContent = 'WebXR headset ready — grip/trigger and push surfaces to move like Gorilla Tag.';
+      vrStatusEl.textContent = 'WebXR ready — Left stick walks, Right stick turns, A/B jumps, X/Y wrist light, Grip/Trigger bends fingers & climbs.';
     } else {
       vrBtn.disabled = true;
       vrStatusEl.textContent = 'WebXR API present, but no VR headset connected (try desktop mode or Meta Quest Browser).';
