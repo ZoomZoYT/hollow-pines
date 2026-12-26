@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>HOLLOW PINES — WebXR Gorilla Horror</title>
+    <meta
+      name="description"
+      content="A 3D WebXR Gorilla Tag horror fangame set in the foggy Hollow Pines camp and crystal mines. Collect 5 power fuses, climb to escape The Hollow, and unlock the gate."
+    />
+    <script type="module" crossorigin src="./assets/index-CgjFs3HG.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-lP5VSSx7.css">
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Hollow Pines 3D game viewport"></canvas>
+
+    <!-- Atmospheric Screen Overlays -->
+    <div id="vignette" class="screen-vignette"></div>
+    <div id="danger-flash" class="danger-flash"></div>
+    <div id="safe-glow" class="safe-glow"></div>
+
+    <!-- In-Game Minimal HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top-left">
+        <div class="hud-chip" id="fuse-counter">
+          <span class="chip-label">FUSES</span>
+          <span class="chip-value" id="fuse-value">0 / 5</span>
+          <div class="fuse-pips" id="fuse-pips">
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+            <span class="pip"></span>
+          </div>
+        </div>
+        <div class="hud-chip" id="zone-chip">
+          <span class="zone-dot" id="zone-dot"></span>
+          <span id="zone-name">SAFE STUMP</span>
+        </div>
+      </div>
+
+      <!-- Top-center subtle landmark compass -->
+      <div class="compass-wrap">
+        <div class="compass" id="compass">
+          <div class="compass-track" id="compass-track"></div>
+          <div class="compass-center"></div>
+        </div>
+        <div class="objective-banner" id="objective-banner">FIND 5 POWER FUSES</div>
+      </div>
+
+      <div class="hud-top-right">
+        <div class="hud-chip battery-chip">
+          <span class="chip-label">LIGHT</span>
+          <div class="battery-bar">
+            <div class="battery-fill" id="battery-fill"></div>
+          </div>
+          <span class="chip-mono" id="battery-pct">100%</span>
+        </div>
+        <button id="mute-btn" class="hud-icon-btn" type="button" title="Toggle Audio (M)">SFX ON</button>
+        <button id="menu-btn" class="hud-icon-btn" type="button" title="Pause / Menu (Esc)">MENU</button>
+      </div>
+
+      <!-- Center Reticle & Contextual Prompt -->
+      <div class="reticle" id="reticle"></div>
+      <div class="interact-prompt hidden" id="interact-prompt">[E] PICK UP FUSE</div>
+
+      <!-- Chase / Threat Indicator -->
+      <div class="threat-bar hidden" id="threat-bar">
+        <span id="threat-text">IT HEARS YOU</span>
+      </div>
+
+      <!-- Bottom Compact Controls Hint -->
+      <div class="controls-hint" id="controls-hint">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>SHIFT</kbd> Sprint</span>
+        <span><kbd>SPACE</kbd> Vault / Wall-Jump</span>
+        <span><kbd>LMB</kbd> Push / Climb</span>
+        <span><kbd>F</kbd> Light</span>
+        <span><kbd>C</kbd> Sneak</span>
+      </div>
+    </div>
+
+    <!-- Main Menu / Title Overlay -->
+    <div id="menu-overlay" class="overlay">
+      <div class="menu-panel">
+        <div class="title-block">
+          <div class="eyebrow">WEBXR &amp; DESKTOP HORROR FANGAME</div>
+          <h1 class="game-title">HOLLOW PINES</h1>
+          <p class="subtitle">
+            Restore <strong>5 power fuses</strong> to the Safe Stump generator and unlock the camp gate.
+            Climb the watchtower, loop through the crystal mines, and stay quiet in the fog—<strong>The Hollow</strong> hunts by sight and sound.
+          </p>
+        </div>
+
+        <div class="config-row">
+          <div class="config-group">
+            <span class="config-label">DIFFICULTY</span>
+            <div class="segmented" id="difficulty-selector" role="group" aria-label="Difficulty">
+              <button type="button" data-diff="easy">EASY</button>
+              <button type="button" data-diff="normal" class="active">NORMAL</button>
+              <button type="button" data-diff="nightmare">NIGHTMARE</button>
+            </div>
+          </div>
+
+          <div class="config-group">
+            <span class="config-label">TURN MODE (VR)</span>
+            <div class="segmented" id="turn-selector" role="group" aria-label="Turn mode">
+              <button type="button" data-turn="smooth" class="active">SMOOTH</button>
+              <button type="button" data-turn="snap">SNAP</button>
+              <button type="button" data-turn="none">NONE</button>
+            </div>
+          </div>
+
+          <div class="config-group">
+            <span class="config-label">FUR COLOR</span>
+            <div class="color-swatches" id="color-selector" role="group" aria-label="Gorilla fur color">
+              <button type="button" data-color="#2c3038" style="--swatch:#2c3038" title="Charcoal" class="active"></button>
+              <button type="button" data-color="#8c2d2d" style="--swatch:#8c2d2d" title="Crimson"></button>
+              <button type="button" data-color="#3a6b48" style="--swatch:#3a6b48" title="Toxic Moss"></button>
+              <button type="button" data-color="#c9ccd1" style="--swatch:#c9ccd1" title="Ghost White"></button>
+              <button type="button" data-color="#c47e2b" style="--swatch:#c47e2b" title="Camp Amber"></button>
+              <button type="button" data-color="#2e5678" style="--swatch:#2e5678" title="Midnight Blue"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="play-btn" class="btn btn-primary" type="button">PLAY NOW</button>
+          <button id="vr-btn" class="btn btn-secondary" type="button">ENTER VR (WEBXR)</button>
+        </div>
+        <div class="vr-note" id="vr-status">Checking WebXR headset support...</div>
+
+        <div class="map-legend">
+          <div class="legend-item"><span class="dot dot-safe"></span> Safe Stump (Spawn)</div>
+          <div class="legend-item"><span class="dot dot-amber"></span> Generator Shed (N)</div>
+          <div class="legend-item"><span class="dot dot-red"></span> Watchtower (E)</div>
+          <div class="legend-item"><span class="dot dot-warm"></span> Cabin (W)</div>
+          <div class="legend-item"><span class="dot dot-cyan"></span> Crystal Mines (NE Loop)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Caught / Jump-scare Overlay -->
+    <div id="caught-overlay" class="overlay hidden caught-state">
+      <div class="result-panel">
+        <div class="eyebrow danger">SIGNAL LOST</div>
+        <h2 class="result-title">THE HOLLOW GOT YOU</h2>
+        <p class="subtitle" id="caught-stats">Fuses recovered: 0 / 5</p>
+        <div class="action-row">
+          <button id="retry-btn" class="btn btn-primary" type="button">TRY AGAIN</button>
+          <button id="caught-menu-btn" class="btn btn-secondary" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Escape Overlay -->
+    <div id="escaped-overlay" class="overlay hidden escape-state">
+      <div class="result-panel">
+        <div class="eyebrow success">POWER RESTORED</div>
+        <h2 class="result-title">YOU ESCAPED</h2>
+        <p class="subtitle" id="escape-stats">Time: 00:00 — Difficulty: NORMAL</p>
+        <div class="action-row">
+          <button id="play-again-btn" class="btn btn-primary" type="button">PLAY AGAIN</button>
+          <button id="escape-menu-btn" class="btn btn-secondary" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
